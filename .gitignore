@@ -1,0 +1,29 @@
+# Ignore disk images & virtuele harde schijven
+*.iso
+*.ISO
+*.vhdx
+*.VHDX
+*.vhd
+*.VHD
+*.avhdx
+*.avhd
+
+# Logbestanden
+*.log
+*.log.*
+logs/
+log/
+
+# Credentials, secrets & omgevingsvariabelen
+.env
+.env.*
+!.env.example
+*secret*
+*credential*
+*.pem
+*.key
+*.pfx
+*.p12
+*.kdbx
+
+docs/studiegids.md
