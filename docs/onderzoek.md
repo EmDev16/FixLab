@@ -188,6 +188,55 @@ Bronstijl: titel – link – versie – datum geraadpleegd – wat ik leerde.
 ### Ontwerpkeuze om te overwegen
 Als de Windows 11-client in de labs blijft crashen, kan de client ook Windows Server zijn (vanuit `server-base.vhdx`): geen TPM, minder RAM, en de scenario's (domain join, DNS, DHCP, GPO) werken evengoed. Dat beslis ik bij `02-NieuwLab.ps1` en noteer ik in `docs/design.md`.
 
+## 0.6.1 – Keuze: de lab-client draait Windows Server
+- **Keuze:** in het MVP is de client in elk lab een Windows Server (vanuit `server-base.vhdx`). Windows 11 wordt een extra (bv. een parameter `-ClientOS Windows11`).
+- **Waarom, vanuit het doel (studenten en docenten):**
+  - De labs draaien op de laptop van elke student. DC + Server-client is ongeveer 4 GB, met een Windows 11-client ongeveer 6 GB. Hoe lichter, hoe meer studenten het kunnen draaien.
+  - Alle MVP-scenario's (domain join, DNS, DHCP, GPO, AD-gebruiker, NTFS-share, firewall) werken evengoed op een Server-client. Studenten oefenen serverbeheer; de client is de testmachine.
+  - Minder dat kan mislopen: geen TPM, geen welkomstfase die internet vraagt, één unattend.xml voor beide VM's, geen risico op de crash van 0.5.4.
+  - Het Windows 11-image blijft bruikbaar voor de extra.
+- **Hoort in:** `docs/design.md`.
+
+## 0.6.2 – Eerste eigen poging `03-NieuwLab.ps1`
+Ik schreef stap 1 (child-disks en VM's) eerst zelf. De poging staat in `prototypes/03-NieuwLab.eerste-poging.txt`. Daarna samen verbeterd tot `prototypes/03-NieuwLab.ps1`.
+
+**Wat er misliep in mijn denkwijze, en wat ik ervan leerde:**
+| In mijn poging | Probleem | Les |
+|---|---|---|
+| `[ValidateScript({Test-Path -PathType Leaf})]` | Geen `$_`: Test-Path weet niet wat het moet testen | In `ValidateScript` is `$_` de ingevulde waarde |
+| `'D:FixLab\Labs'` | Zonder `\` na `D:` is het een relatief pad ("FixLab in de huidige map van D:") | Altijd `D:\` met backslash |
+| `[string]$MemoryGB` | `'2' * 1GB` herhaalt de tekst '2' een miljard keer in plaats van te rekenen | Het type bepaalt wat een operator doet: getallen als `[int]` |
+| `Join-Path ...` zonder `$labFolder =` | Het resultaat werd alleen getoond en daarna vergeten; `$labFolder` bleef leeg | Een resultaat dat je later nodig hebt, bewaar je in een variabele |
+| `Join-Path $labFolder "$($vm.Name).vhdx"` buiten een lus | `$vm` bestaat daar nog niet | Een lusvariabele bestaat alleen binnen de `foreach` |
+| `if ($PSCmdlet.ShouldProcess( try { ... } ))` | De code stond tussen de haakjes van de methode: syntaxfout | `ShouldProcess('doel', 'actie')` geeft `$true`/`$false`; de code komt in de `{ }` erna |
+| `<child>`, `…` en `NewVM` | Plaatshouders uit de uitleg letterlijk overgenomen, en een tikfout | Een uitleg beschrijft *wat*; in code komen echte waarden en variabelen |
+| `New-Item -ItemType Directory`, `Set-VMProcessor -Count 2` | Geen `-Path` of `-VMName`: het commando weet niet waarop het moet werken | Elk commando heeft een doel nodig |
+| Lege `catch { }` | Verbergt de fout; het script loopt door alsof alles goed ging | Een `catch` meldt, ruimt op en gooit de fout opnieuw (`throw`) |
+| Geen controles vooraf, geen tijdmeting | Er zou half iets aangemaakt worden bij een bestaand lab | Eerst controleren, dan pas aanmaken |
+
+**Wat goed was:** de structuur (help-blok, `CmdletBinding`, parameters met validatie, de lijst `$vms`) en het idee van `try/catch` rond het aanmaken. De vervolgstappen lagen in de juiste volgorde.
+
+**Verbeterde versie, extra keuzes:**
+- Vrij RAM wordt hier alleen als waarschuwing gemeld: de VM's starten pas in stap 3, en daar wordt het een harde controle.
+- `$created` houdt bij welke VM's al gemaakt zijn, zodat de `catch` precies die kan opruimen.
+- `[System.Diagnostics.Stopwatch]` meet de tijd.
+
+## 0.6.3 – Idee voor een extra: basisimages op de schoolserver
+- **Idee:** de school heeft een server. De grote basisimages (9 en 17 GB) staan daar centraal, zodat studenten en docenten minder ruimte nodig hebben en niet zelf Windows moeten installeren.
+- **Afwegingen (nog te onderzoeken):**
+  - **Parent-disk rechtstreeks op een netwerkshare:** elke lab-VM leest dan voortdurend over het netwerk. Traag, en valt het netwerk weg, dan crasht de VM (zoals bij de USB-schijf in 0.4.3).
+  - **Centrale opslagplaats om te downloaden:** FixLab kopieert het basisimage één keer van de schoolserver (bv. `Start-BitsTransfer` of `Copy-Item`) en controleert het met `Get-FileHash`. Bespaart de installatie, niet de schijfruimte.
+  - **Labs op de schoolserver zelf draaien:** spaart ruimte en RAM bij de student, maar dat is het "één host"-model waar de docent naar vroeg (veel RAM op de server, studenten werken op afstand).
+- **Hoort in:** de SWOT (Opportunities) en de extra's.
+
+## 0.6.4 – Stap 1 van `03-NieuwLab.ps1` getest: lab-VM's uit child-disks
+- **`-WhatIf`:** toonde "Lab met 2 VM's aanmaken vanuit D:\FixLab\Base\server-base.vhdx", maakte niets aan.
+- **Echte uitvoering:** `Lab01-DC01` en `Lab01-CL01` aangemaakt in **9,5 seconden** (tegenover 19 tot 37 minuten voor een volledige installatie).
+- **Controle:** `Get-VHD` op de child-disk: `VhdType : Differencing`, `ParentPath : D:\FixLab\Base\server-base.vhdx`, `FileSize` 4 MB. Beide VM's staan uit, 2 GB opstartgeheugen.
+- **Tweede keer uitvoeren:** het script weigert ("Er bestaat al een VM 'Lab01-DC01'"). De controle vooraf werkt.
+- **RAM-waarschuwing werkte:** maar 2,9 GB vrij, ongeveer 5 GB nodig om het lab te starten. Gemeld als waarschuwing, want de VM's starten pas in stap 3.
+- **Wat dit bewijst:** differencing disks maken een nieuw lab in seconden en kosten bijna geen schijfruimte. Dat is het kernargument voor mijn eigen aanpak in `docs/design.md`.
+
 ### Wat werkte (0.3.0 – 0.6.0)
 - De voorbereidingscontroles: `-WhatIf`, de ISO-controle op `install.wim`, de controle op een bestaande VM.
 - `Test-VHD`, `chkdsk /scan` en de Hyper-V-eventlogs om te achterhalen wat er misging.

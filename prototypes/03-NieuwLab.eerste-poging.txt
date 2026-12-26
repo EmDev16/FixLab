@@ -1,0 +1,60 @@
+#Requires -RunAsAdministrator
+<#
+.SYNOPSIS
+.DESCRIPTION
+.PARAMETER LabName
+    Naam van de Lab.
+
+.PARAMETER BaseImage
+
+.PARAMETER LabPath
+    Map die alle labs bijhoudt.
+
+.PARAMETER SwitchName
+    Naam van de Private switch.
+
+.PARAMETER MemoryGB
+    Werkgeheugen van de VM tijdens de installatie.
+
+.EXAMPLE
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [ValidatePattern('^[A-Za-z0-9]{1,8}$')]
+    [string]$LabName = 'Lab01',
+
+    [ValidateScript({Test-Path -PathType Leaf})]
+    [string]$BaseImage = 'D:\FixLab\Base\server-base.vhdx',
+
+    [string]$LabPath = 'D:FixLab\Labs',
+
+    [ValidateNotNullOrEmpty()]
+    [string]$SwitchName = 'FixLab-Private',
+
+    [ValidateRange(1,8)]
+    [string]$MemoryGB = 2
+)
+
+Join-Path -Path $LabPath -ChildPath $LabName <# Initially wrote Join-Path -Path "D:FixLab\Labs" -ChildPath "Lab01" after looking through the internet, but come to this conclusing after some thinking #>
+
+$vms = @(
+    @{ Name = "$LabName-DC01"; Role = 'DC' }
+    @{ Name = "$LabName-CL01"; Role = 'Client' }
+)
+
+Join-Path $labFolder "$($vm.Name).vhdx"
+
+if ($PSCmdlet.ShouldProcess(
+    try {
+        New-Item -ItemType Directory
+        New-VHD -Path <child> -ParentPath $BaseImage -Differencing
+        NewVM -Name … -Generation 2 -VHDPath <child> -Path $labFolder -SwitchName … -MemoryStartupBytes ($MemoryGB * 1GB)
+        Set-VMMemory -VMName … -DynamicMemoryEnabled $true -MinimumBytes 512MB -MaximumBytes ($MemoryGB * 1GB)
+        Set-VMProcessor -Count 2
+        Set-VM -AutomaticCheckpointsEnabled $false
+        Write-Host "[NIEUW] Basismap $BaseImage aangemaakt." -ForegroundColor Cyan
+    }
+    catch {
+        <#Do this if a terminating exception happens#>
+    }
+))
