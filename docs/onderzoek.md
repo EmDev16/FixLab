@@ -237,7 +237,59 @@ Ik schreef stap 1 (child-disks en VM's) eerst zelf. De poging staat in `prototyp
 - **RAM-waarschuwing werkte:** maar 2,9 GB vrij, ongeveer 5 GB nodig om het lab te starten. Gemeld als waarschuwing, want de VM's starten pas in stap 3.
 - **Wat dit bewijst:** differencing disks maken een nieuw lab in seconden en kosten bijna geen schijfruimte. Dat is het kernargument voor mijn eigen aanpak in `docs/design.md`.
 
-### Wat werkte (0.3.0 – 0.6.0)
+## 0.6.5 – `03-NieuwLab.ps1` uitgebreid tot een volledig lab
+- **Uitgebreid** van stap 1 naar zeven fasen: VM's, unattend.xml, starten, netwerk, domeincontroller, domain join, checkpoint. Met `-Tot` stop je na een fase, met `-Remove` verwijder je een lab.
+- **Nieuw bestand:** `prototypes/unattend-template.xml` met twee plaatshouders (`{{ComputerName}}`, `{{AdminPassword}}`). Het script vult ze per VM in en schrijft het resultaat naar `\Windows\Panther\unattend.xml` op de child-disk, vóór de eerste start.
+- **Wachtwoord:** komt uit een verplichte `[pscredential]`-parameter (veilige prompt), nooit in de code. Het is ook het domeinadmin- en DSRM-wachtwoord.
+- **Fase 1 – 2 getest:** beide VM's met child-disk en unattend.xml aangemaakt.
+
+## 0.6.6 – Vrij RAM verkeerd gemeten
+- **Wat er gebeurde:** het script meldde 3,3 GB vrij, Taakbeheer toonde 4,8 GB beschikbaar.
+- **Oorzaak:** `FreePhysicalMemory` telt alleen geheugen dat helemaal niet gebruikt wordt. Taakbeheer toont *beschikbaar*: vrij plus cache die Windows meteen kan vrijgeven. Voor "kan ik een VM starten?" is beschikbaar de juiste maat.
+- **Oplossing:** meten met `Win32_PerfFormattedData_PerfOS_Memory` → `AvailableMBytes`.
+- **Daarbij:** elke VM start nu met 1 GB en groeit dynamisch tot 2 GB. Een lab starten vraagt zo 2,5 GB in plaats van 4,5 GB, goed voor lichtere laptops.
+
+## 0.6.7 – Wachten mislukte: "The credential is invalid"
+- **Wat er gebeurde:** het script wachtte 20 (en daarna 10) minuten tot de DC antwoordde, en gaf dan op. Op het scherm van de VM stond wél het gewone aanmeldscherm, zonder welkomstvragen: de unattend.xml werkte.
+- **Eerste fout van mijn script:** de wachtlus slikte elke fout in, waardoor ik de oorzaak niet zag. Nu toont de foutmelding de laatste fout.
+- **De echte fout:** "The credential is invalid". Met de hand (`Invoke-Command -VMName ... -Credential`) werkte hetzelfde wachtwoord wel, iets later.
+- **Oorzaak:** timing. Tijdens de eerste opstart stelt Windows het Administrator-wachtwoord pas op het einde van de welkomstfase in. Met twee VM's tegelijk op de externe USB-schijf duurde dat langer dan 10 minuten.
+- **Ook onderzocht:** of mijn pc in slaap was gevallen (dan loopt de klok door terwijl alles stilstaat). Tip: `powercfg /change standby-timeout-ac 0` tijdens het bouwen.
+- **Oplossingen in het script:**
+  - VM's **een voor een** starten: eerst de DC, wachten, dan de client.
+  - Standaardtimeout 30 minuten.
+  - Een duidelijke uitleg bij "credential is invalid".
+  - **`-Vanaf`:** verder werken op een lab dat al draait, zonder telkens opnieuw te bouwen (bespaart de eerste opstart bij elke test).
+  - Het wachtwoord wordt voor XML ge-escaped (tekens als `&` `<` `>` zouden de XML breken).
+
+## 0.6.8 – Client weigerde het wachtwoord
+- **Wat er gebeurde:** na 77 minuten weigerde `Lab01-CL01` het wachtwoord nog altijd, terwijl de DC het aanvaardde. Eerst ook "An error has occurred which PowerShell cannot handle" (een afgebroken sessie).
+- **Onderzocht in de VM** (`C:\Windows\Panther\UnattendGC\setupact.log`): "UserAccounts: Password set for 'Administrator'": de unattend.xml stelde het wachtwoord wél in. De fout `Failed to create the wizard ... hr=0x80040154` staat ook in de log van het basisimage en lijkt onschuldig.
+- **Oplossing voor nu:** in de VM het wachtwoord opnieuw ingesteld met `net user Administrator *`. Daarna werkte PowerShell Direct.
+- **Nog open:** de echte oorzaak. Bij de volgende volledige opbouw (met de VM's een voor een gestart) controleren of de client het wachtwoord meteen aanvaardt.
+
+## 0.7.0 – Eerste volledig automatisch lab
+**Resultaat:** met `.\03-NieuwLab.ps1 -Vanaf Netwerk` bouwde het script zonder handwerk verder tot een werkend domein:
+- **Netwerk:** DC `10.10.10.10`, client `10.10.10.20`, DNS naar de DC.
+- **Domeincontroller:** AD DS geïnstalleerd, forest `lab.local`, nette herstart vanuit Windows, wachten tot `Get-ADDomain` antwoordt (387 s gewacht).
+- **Domain join:** client lid van `lab.local` (343 s gewacht), dubbel gecontroleerd op de DC met `Get-ADComputer`.
+- **Checkpoint `Clean`** op beide VM's.
+
+| Fase | Duur |
+|---|---|
+| VM's + unattend.xml | ongeveer 10 s |
+| Eerste opstart (welkomstfase) | meer dan 10 minuten op de USB-schijf |
+| Netwerk | 0:39 |
+| Domeincontroller | 14:03 |
+| Domain join | 6:29 |
+| Checkpoint | 1:38 |
+| **Netwerk tot checkpoint** | **22:51** |
+
+**Hoe ik wacht tot een VM of AD klaar is:** een eigen functie `Wait-LabVm` probeert elke 10 seconden een scriptblock in de VM via PowerShell Direct (`Invoke-Command -VMName`), tot dat `$true` teruggeeft of de timeout verloopt. Voor AD is de test `Get-ADDomain`, voor de client `PartOfDomain`. Herstarten gebeurt vanuit Windows zelf (`shutdown /r`), niet met `Restart-VM` (dat is een harde reset).
+
+**Daarmee is stap 7 klaar.** Mijn keuze: een **eigen aanpak** met differencing disks en PowerShell Direct, niet AutomatedLab als basis: ik begrijp elke stap, er zijn geen extra afhankelijkheden, en een nieuw lab kost seconden voor de VM's en een kwartier tot een half uur voor het domein.
+
+### Wat werkte (0.3.0 – 0.7.0)
 - De voorbereidingscontroles: `-WhatIf`, de ISO-controle op `install.wim`, de controle op een bestaande VM.
 - `Test-VHD`, `chkdsk /scan` en de Hyper-V-eventlogs om te achterhalen wat er misging.
 - Sysprep controleren zonder de VM op te starten, via `Sysprep_succeeded.tag` in een alleen-lezen gemounte VHDX.
