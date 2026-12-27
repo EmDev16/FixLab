@@ -188,7 +188,108 @@ Bronstijl: titel – link – versie – datum geraadpleegd – wat ik leerde.
 ### Ontwerpkeuze om te overwegen
 Als de Windows 11-client in de labs blijft crashen, kan de client ook Windows Server zijn (vanuit `server-base.vhdx`): geen TPM, minder RAM, en de scenario's (domain join, DNS, DHCP, GPO) werken evengoed. Dat beslis ik bij `02-NieuwLab.ps1` en noteer ik in `docs/design.md`.
 
-### Wat werkte (0.3.0 – 0.6.0)
+## 0.6.1 – Keuze: de lab-client draait Windows Server
+- **Keuze:** in het MVP is de client in elk lab een Windows Server (vanuit `server-base.vhdx`). Windows 11 wordt een extra (bv. een parameter `-ClientOS Windows11`).
+- **Waarom, vanuit het doel (studenten en docenten):**
+  - De labs draaien op de laptop van elke student. DC + Server-client is ongeveer 4 GB, met een Windows 11-client ongeveer 6 GB. Hoe lichter, hoe meer studenten het kunnen draaien.
+  - Alle MVP-scenario's (domain join, DNS, DHCP, GPO, AD-gebruiker, NTFS-share, firewall) werken evengoed op een Server-client. Studenten oefenen serverbeheer; de client is de testmachine.
+  - Minder dat kan mislopen: geen TPM, geen welkomstfase die internet vraagt, één unattend.xml voor beide VM's, geen risico op de crash van 0.5.4.
+  - Het Windows 11-image blijft bruikbaar voor de extra.
+- **Hoort in:** `docs/design.md`.
+
+## 0.6.2 – Eerste eigen poging `03-NieuwLab.ps1`
+Ik schreef stap 1 (child-disks en VM's) eerst zelf. De poging staat in `prototypes/03-NieuwLab.eerste-poging.txt`. Daarna samen verbeterd tot `prototypes/03-NieuwLab.ps1`.
+
+**Wat er misliep in mijn denkwijze, en wat ik ervan leerde:**
+| In mijn poging | Probleem | Les |
+|---|---|---|
+| `[ValidateScript({Test-Path -PathType Leaf})]` | Geen `$_`: Test-Path weet niet wat het moet testen | In `ValidateScript` is `$_` de ingevulde waarde |
+| `'D:FixLab\Labs'` | Zonder `\` na `D:` is het een relatief pad ("FixLab in de huidige map van D:") | Altijd `D:\` met backslash |
+| `[string]$MemoryGB` | `'2' * 1GB` herhaalt de tekst '2' een miljard keer in plaats van te rekenen | Het type bepaalt wat een operator doet: getallen als `[int]` |
+| `Join-Path ...` zonder `$labFolder =` | Het resultaat werd alleen getoond en daarna vergeten; `$labFolder` bleef leeg | Een resultaat dat je later nodig hebt, bewaar je in een variabele |
+| `Join-Path $labFolder "$($vm.Name).vhdx"` buiten een lus | `$vm` bestaat daar nog niet | Een lusvariabele bestaat alleen binnen de `foreach` |
+| `if ($PSCmdlet.ShouldProcess( try { ... } ))` | De code stond tussen de haakjes van de methode: syntaxfout | `ShouldProcess('doel', 'actie')` geeft `$true`/`$false`; de code komt in de `{ }` erna |
+| `<child>`, `…` en `NewVM` | Plaatshouders uit de uitleg letterlijk overgenomen, en een tikfout | Een uitleg beschrijft *wat*; in code komen echte waarden en variabelen |
+| `New-Item -ItemType Directory`, `Set-VMProcessor -Count 2` | Geen `-Path` of `-VMName`: het commando weet niet waarop het moet werken | Elk commando heeft een doel nodig |
+| Lege `catch { }` | Verbergt de fout; het script loopt door alsof alles goed ging | Een `catch` meldt, ruimt op en gooit de fout opnieuw (`throw`) |
+| Geen controles vooraf, geen tijdmeting | Er zou half iets aangemaakt worden bij een bestaand lab | Eerst controleren, dan pas aanmaken |
+
+**Wat goed was:** de structuur (help-blok, `CmdletBinding`, parameters met validatie, de lijst `$vms`) en het idee van `try/catch` rond het aanmaken. De vervolgstappen lagen in de juiste volgorde.
+
+**Verbeterde versie, extra keuzes:**
+- Vrij RAM wordt hier alleen als waarschuwing gemeld: de VM's starten pas in stap 3, en daar wordt het een harde controle.
+- `$created` houdt bij welke VM's al gemaakt zijn, zodat de `catch` precies die kan opruimen.
+- `[System.Diagnostics.Stopwatch]` meet de tijd.
+
+## 0.6.3 – Idee voor een extra: basisimages op de schoolserver
+- **Idee:** de school heeft een server. De grote basisimages (9 en 17 GB) staan daar centraal, zodat studenten en docenten minder ruimte nodig hebben en niet zelf Windows moeten installeren.
+- **Afwegingen (nog te onderzoeken):**
+  - **Parent-disk rechtstreeks op een netwerkshare:** elke lab-VM leest dan voortdurend over het netwerk. Traag, en valt het netwerk weg, dan crasht de VM (zoals bij de USB-schijf in 0.4.3).
+  - **Centrale opslagplaats om te downloaden:** FixLab kopieert het basisimage één keer van de schoolserver (bv. `Start-BitsTransfer` of `Copy-Item`) en controleert het met `Get-FileHash`. Bespaart de installatie, niet de schijfruimte.
+  - **Labs op de schoolserver zelf draaien:** spaart ruimte en RAM bij de student, maar dat is het "één host"-model waar de docent naar vroeg (veel RAM op de server, studenten werken op afstand).
+- **Hoort in:** de SWOT (Opportunities) en de extra's.
+
+## 0.6.4 – Stap 1 van `03-NieuwLab.ps1` getest: lab-VM's uit child-disks
+- **`-WhatIf`:** toonde "Lab met 2 VM's aanmaken vanuit D:\FixLab\Base\server-base.vhdx", maakte niets aan.
+- **Echte uitvoering:** `Lab01-DC01` en `Lab01-CL01` aangemaakt in **9,5 seconden** (tegenover 19 tot 37 minuten voor een volledige installatie).
+- **Controle:** `Get-VHD` op de child-disk: `VhdType : Differencing`, `ParentPath : D:\FixLab\Base\server-base.vhdx`, `FileSize` 4 MB. Beide VM's staan uit, 2 GB opstartgeheugen.
+- **Tweede keer uitvoeren:** het script weigert ("Er bestaat al een VM 'Lab01-DC01'"). De controle vooraf werkt.
+- **RAM-waarschuwing werkte:** maar 2,9 GB vrij, ongeveer 5 GB nodig om het lab te starten. Gemeld als waarschuwing, want de VM's starten pas in stap 3.
+- **Wat dit bewijst:** differencing disks maken een nieuw lab in seconden en kosten bijna geen schijfruimte. Dat is het kernargument voor mijn eigen aanpak in `docs/design.md`.
+
+## 0.6.5 – `03-NieuwLab.ps1` uitgebreid tot een volledig lab
+- **Uitgebreid** van stap 1 naar zeven fasen: VM's, unattend.xml, starten, netwerk, domeincontroller, domain join, checkpoint. Met `-Tot` stop je na een fase, met `-Remove` verwijder je een lab.
+- **Nieuw bestand:** `prototypes/unattend-template.xml` met twee plaatshouders (`{{ComputerName}}`, `{{AdminPassword}}`). Het script vult ze per VM in en schrijft het resultaat naar `\Windows\Panther\unattend.xml` op de child-disk, vóór de eerste start.
+- **Wachtwoord:** komt uit een verplichte `[pscredential]`-parameter (veilige prompt), nooit in de code. Het is ook het domeinadmin- en DSRM-wachtwoord.
+- **Fase 1 – 2 getest:** beide VM's met child-disk en unattend.xml aangemaakt.
+
+## 0.6.6 – Vrij RAM verkeerd gemeten
+- **Wat er gebeurde:** het script meldde 3,3 GB vrij, Taakbeheer toonde 4,8 GB beschikbaar.
+- **Oorzaak:** `FreePhysicalMemory` telt alleen geheugen dat helemaal niet gebruikt wordt. Taakbeheer toont *beschikbaar*: vrij plus cache die Windows meteen kan vrijgeven. Voor "kan ik een VM starten?" is beschikbaar de juiste maat.
+- **Oplossing:** meten met `Win32_PerfFormattedData_PerfOS_Memory` → `AvailableMBytes`.
+- **Daarbij:** elke VM start nu met 1 GB en groeit dynamisch tot 2 GB. Een lab starten vraagt zo 2,5 GB in plaats van 4,5 GB, goed voor lichtere laptops.
+
+## 0.6.7 – Wachten mislukte: "The credential is invalid"
+- **Wat er gebeurde:** het script wachtte 20 (en daarna 10) minuten tot de DC antwoordde, en gaf dan op. Op het scherm van de VM stond wél het gewone aanmeldscherm, zonder welkomstvragen: de unattend.xml werkte.
+- **Eerste fout van mijn script:** de wachtlus slikte elke fout in, waardoor ik de oorzaak niet zag. Nu toont de foutmelding de laatste fout.
+- **De echte fout:** "The credential is invalid". Met de hand (`Invoke-Command -VMName ... -Credential`) werkte hetzelfde wachtwoord wel, iets later.
+- **Oorzaak:** timing. Tijdens de eerste opstart stelt Windows het Administrator-wachtwoord pas op het einde van de welkomstfase in. Met twee VM's tegelijk op de externe USB-schijf duurde dat langer dan 10 minuten.
+- **Ook onderzocht:** of mijn pc in slaap was gevallen (dan loopt de klok door terwijl alles stilstaat). Tip: `powercfg /change standby-timeout-ac 0` tijdens het bouwen.
+- **Oplossingen in het script:**
+  - VM's **een voor een** starten: eerst de DC, wachten, dan de client.
+  - Standaardtimeout 30 minuten.
+  - Een duidelijke uitleg bij "credential is invalid".
+  - **`-Vanaf`:** verder werken op een lab dat al draait, zonder telkens opnieuw te bouwen (bespaart de eerste opstart bij elke test).
+  - Het wachtwoord wordt voor XML ge-escaped (tekens als `&` `<` `>` zouden de XML breken).
+
+## 0.6.8 – Client weigerde het wachtwoord
+- **Wat er gebeurde:** na 77 minuten weigerde `Lab01-CL01` het wachtwoord nog altijd, terwijl de DC het aanvaardde. Eerst ook "An error has occurred which PowerShell cannot handle" (een afgebroken sessie).
+- **Onderzocht in de VM** (`C:\Windows\Panther\UnattendGC\setupact.log`): "UserAccounts: Password set for 'Administrator'": de unattend.xml stelde het wachtwoord wél in. De fout `Failed to create the wizard ... hr=0x80040154` staat ook in de log van het basisimage en lijkt onschuldig.
+- **Oplossing voor nu:** in de VM het wachtwoord opnieuw ingesteld met `net user Administrator *`. Daarna werkte PowerShell Direct.
+- **Nog open:** de echte oorzaak. Bij de volgende volledige opbouw (met de VM's een voor een gestart) controleren of de client het wachtwoord meteen aanvaardt.
+
+## 0.7.0 – Eerste volledig automatisch lab
+**Resultaat:** met `.\03-NieuwLab.ps1 -Vanaf Netwerk` bouwde het script zonder handwerk verder tot een werkend domein:
+- **Netwerk:** DC `10.10.10.10`, client `10.10.10.20`, DNS naar de DC.
+- **Domeincontroller:** AD DS geïnstalleerd, forest `lab.local`, nette herstart vanuit Windows, wachten tot `Get-ADDomain` antwoordt (387 s gewacht).
+- **Domain join:** client lid van `lab.local` (343 s gewacht), dubbel gecontroleerd op de DC met `Get-ADComputer`.
+- **Checkpoint `Clean`** op beide VM's.
+
+| Fase | Duur |
+|---|---|
+| VM's + unattend.xml | ongeveer 10 s |
+| Eerste opstart (welkomstfase) | meer dan 10 minuten op de USB-schijf |
+| Netwerk | 0:39 |
+| Domeincontroller | 14:03 |
+| Domain join | 6:29 |
+| Checkpoint | 1:38 |
+| **Netwerk tot checkpoint** | **22:51** |
+
+**Hoe ik wacht tot een VM of AD klaar is:** een eigen functie `Wait-LabVm` probeert elke 10 seconden een scriptblock in de VM via PowerShell Direct (`Invoke-Command -VMName`), tot dat `$true` teruggeeft of de timeout verloopt. Voor AD is de test `Get-ADDomain`, voor de client `PartOfDomain`. Herstarten gebeurt vanuit Windows zelf (`shutdown /r`), niet met `Restart-VM` (dat is een harde reset).
+
+**Daarmee is stap 7 klaar.** Mijn keuze: een **eigen aanpak** met differencing disks en PowerShell Direct, niet AutomatedLab als basis: ik begrijp elke stap, er zijn geen extra afhankelijkheden, en een nieuw lab kost seconden voor de VM's en een kwartier tot een half uur voor het domein.
+
+### Wat werkte (0.3.0 – 0.7.0)
 - De voorbereidingscontroles: `-WhatIf`, de ISO-controle op `install.wim`, de controle op een bestaande VM.
 - `Test-VHD`, `chkdsk /scan` en de Hyper-V-eventlogs om te achterhalen wat er misging.
 - Sysprep controleren zonder de VM op te starten, via `Sysprep_succeeded.tag` in een alleen-lezen gemounte VHDX.
