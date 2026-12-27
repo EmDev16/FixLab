@@ -289,7 +289,24 @@ Ik schreef stap 1 (child-disks en VM's) eerst zelf. De poging staat in `prototyp
 
 **Daarmee is stap 7 klaar.** Mijn keuze: een **eigen aanpak** met differencing disks en PowerShell Direct, niet AutomatedLab als basis: ik begrijp elke stap, er zijn geen extra afhankelijkheden, en een nieuw lab kost seconden voor de VM's en een kwartier tot een half uur voor het domein.
 
-### Wat werkte (0.3.0 – 0.7.0)
+## 0.7.1 – Eerste versie van `docs/design.md`
+- Architectuurschets, tabel met tien ontwerpkeuzes (met reden en logversie), vergelijking van tools, het seed-principe en een remotingtabel.
+- Nog in te vullen: wat ik van AutomatedLab en Lability hands-on getest heb.
+
+## 0.8.0 – Eerste foutscenario werkt: ontbrekend DNS-record
+- **Script:** `prototypes/04-Scenario-DNS.ps1` met vier acties: `Inject`, `Check`, `Fix` (demo-oplossing) en `Reset` (terug naar checkpoint `Clean`).
+- **Seed:** seed 42 koos de variant `intranet.lab.local` → `10.10.10.51` (uit `web`, `intranet`, `files`). `Get-Random -SetSeed` geeft bij dezelfde seed altijd dezelfde keuze.
+- **Test op Lab01, in één keer gelukt:**
+  1. `Inject`: record verwijderd op de DC.
+  2. `Check`: **MISLUKT**, "intranet.lab.local lost niet op vanaf Lab01-CL01".
+  3. `Fix`: A-record toegevoegd.
+  4. `Check`: **GESLAAGD**, "lost op naar 10.10.10.51".
+- **Waarom de check vanaf de client:** hij test wat een gebruiker ervaart (lost de naam op naar het juiste IP?), niet hoe de student het oploste. Een CNAME zou ook goedgekeurd worden.
+- **Resultaatobject** (`Scenario`, `Variant`, `Seed`, `Geslaagd`): de basis voor het rapport van `Test-FixLab`.
+- **Wat dit bewijst:** de kern van FixLab (fout injecteren, automatisch nakijken, variatie via een seed) werkt. Dat is mijn meerwaarde tegenover AutomatedLab.
+- **Nog te doen:** de check als Pester-test, de injectie in de plug-in-structuur (`scenario.psd1`, `Inject.ps1`), en `Reset` testen.
+
+### Wat werkte (0.3.0 – 0.8.0)
 - De voorbereidingscontroles: `-WhatIf`, de ISO-controle op `install.wim`, de controle op een bestaande VM.
 - `Test-VHD`, `chkdsk /scan` en de Hyper-V-eventlogs om te achterhalen wat er misging.
 - Sysprep controleren zonder de VM op te starten, via `Sysprep_succeeded.tag` in een alleen-lezen gemounte VHDX.
