@@ -1,6 +1,6 @@
 # Design – FixLab
 
-Eerste versie. Hier staan de ontwerpkeuzes met hun reden. Details en bewijs staan in `docs/onderzoek.md` (versienummers tussen haakjes).
+Eerste versie. Hier staan de ontwerpkeuzes met hun reden. Details en bewijs staan in `docs/onderzoek.md`.
 
 ## 1. Architectuur in het kort
 
@@ -54,10 +54,10 @@ Docent-pc  ──WinRM──►  host van elke student  ──PowerShell Direct�
 | Methode | Waarvoor | Zwakte |
 |---|---|---|
 | PowerShell Direct (`-VMName`) | Lab opzetten en configureren | Werkt alleen op de host waar de VM's draaien |
-| WinRM | Docent kijkt centraal na op de host van elke student | Vraagt instellingen (TrustedHosts of Kerberos, firewall); nog te testen (stap 8) |
+| WinRM | Docent kijkt centraal na op de host van elke student (goedgekeurd door de docent, 0.10.0) | Vraagt instellingen (TrustedHosts of Kerberos, firewall) en adminrechten op de host; nog te testen met een tweede VM als host (stap 8) |
 | SSH | Alternatief voor WinRM | Nog te testen (stap 8) |
 
 ## 6. Nog open
-- WinRM en SSH testen met een tweede host (stap 8).
+- WinRM en SSH testen met een tweede VM als host (stap 8), en de nodige rechten en credentials van de docent bevestigen in de README.
 - Waarom de client één keer het wachtwoord weigerde (0.6.8).
 - Hands-on resultaten van AutomatedLab en Lability invullen.
