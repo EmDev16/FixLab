@@ -306,6 +306,25 @@ Ik schreef stap 1 (child-disks en VM's) eerst zelf. De poging staat in `prototyp
 - **Wat dit bewijst:** de kern van FixLab (fout injecteren, automatisch nakijken, variatie via een seed) werkt. Dat is mijn meerwaarde tegenover AutomatedLab.
 - **Nog te doen:** de check als Pester-test, de injectie in de plug-in-structuur (`scenario.psd1`, `Inject.ps1`), en `Reset` testen.
 
+## 0.10.0 – Stand van zaken ingediend en feedback van de docent
+- **Ingediend:** stand van zaken (`.md`) met de stand per MVP-punt, wat ik leerde, de volgende stappen en vragen voor het coachingmoment. De link naar de repo staat in een comment.
+- **Feedback docent:** eerlijk en concreet, en de aanpak (eerst één scenario dat van begin tot einde werkt) is de juiste. Het oordeel blijft onder voorbehoud tot hij de code gezien heeft. Zijn punten:
+  - Er staat nog veel open: zeven van de acht scenario's, de plug-instructuur, de groepsmodus en het rapport.
+  - Hij raadt een planning aan met een datum per onderdeel, en een codestop.
+  - **Het MVP uit het goedgekeurde voorstel is bindend.** Zonder volledig MVP is een slaagcijfer niet mogelijk.
+  - Eerst de prototypes omzetten naar de module, met het DNS-scenario als eerste plug-in. Daarna gaan de andere scenario's sneller. Beginnen met de eenvoudigste.
+  - Het nakijken via WinRM testen met een tweede VM als ik geen tweede pc heb.
+  - De README niet tot het einde laten liggen: documentatie is een vast onderdeel (dealbreaker, zie de rubric).
+  - Het AI-gebruik goed kunnen toelichten op de mondelinge verdediging.
+- **Antwoorden op mijn vragen:**
+  - Labs op de pc van de student en centraal nakijken via WinRM is een goede keuze. Ik moet wel beschrijven welke rechten en credentials de docent daarvoor nodig heeft.
+  - De activatie van de evaluatieversies is geen probleem, maar ik vermeld ze als beperking in de README.
+- **Wat ik daarmee doe:**
+  - Een eerste README met vereisten, snel starten, configuratie, tests, wat de docent nodig heeft voor de groepsmodus, beperkingen (waaronder de activatie) en de stand van zaken.
+  - Een planning met een datum per onderdeel en een codestop.
+  - Stap 8 (WinRM) test ik met een tweede VM als host, in plaats van een tweede pc.
+  - De volgorde wordt: prototypes naar de module (stap 13 en 14), dan het DNS-scenario als eerste plug-in (stap 15 en 16), dan de eenvoudigste scenario's eerst.
+
 ### Wat werkte (0.3.0 – 0.8.0)
 - De voorbereidingscontroles: `-WhatIf`, de ISO-controle op `install.wim`, de controle op een bestaande VM.
 - `Test-VHD`, `chkdsk /scan` en de Hyper-V-eventlogs om te achterhalen wat er misging.
